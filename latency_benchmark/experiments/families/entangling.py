@@ -38,7 +38,7 @@ def _qft_inverse(n: int, include_swaps: bool) -> QuantumCircuit:
 
 
 def build_qft_circuit(n_qubits: int, theta: float = DEFAULT_THETA,
-                       include_swaps: bool = True, **_ignored) -> QuantumCircuit:
+                       include_swaps: bool = True, rng=None, **_ignored) -> QuantumCircuit:
     """Fourier-encoded state (H + Rz phase ramp) followed by inverse QFT.
 
     Correctness verified against AerSimulator: the peak measurement outcome
@@ -47,6 +47,10 @@ def build_qft_circuit(n_qubits: int, theta: float = DEFAULT_THETA,
     and under the reversed convention when include_swaps=False -- i.e. the
     swap network does exactly what it's supposed to.
     """
+    if rng is not None:
+        # Random phase per circuit, so circuits in a batch differ. Gate
+        # structure (and so depth) doesn't depend on theta.
+        theta = float(rng.uniform(0.05, 0.95))
     circuit = QuantumCircuit(n_qubits, n_qubits)
     _fourier_state(circuit, theta)
     circuit.barrier()
@@ -55,5 +59,5 @@ def build_qft_circuit(n_qubits: int, theta: float = DEFAULT_THETA,
     return circuit
 
 
-def build_qft_no_swap_circuit(n_qubits: int, theta: float = DEFAULT_THETA, **_ignored) -> QuantumCircuit:
-    return build_qft_circuit(n_qubits, theta=theta, include_swaps=False)
+def build_qft_no_swap_circuit(n_qubits: int, theta: float = DEFAULT_THETA, rng=None, **_ignored) -> QuantumCircuit:
+    return build_qft_circuit(n_qubits, theta=theta, include_swaps=False, rng=rng)

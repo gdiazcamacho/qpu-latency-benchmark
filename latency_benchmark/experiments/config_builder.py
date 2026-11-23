@@ -54,6 +54,7 @@ def build_probe_config(
     experiment_name: Optional[str] = None,
     wire_format: Optional[str] = None,
     backend_config: Optional[str] = None,
+    batch_variation: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build a full config dict, ready for expand_probe()/TimingOrchestrator.
 
@@ -104,6 +105,7 @@ def build_probe_config(
         "controls": controls,
         "repetitions": repetitions if repetitions is not None else 3,
         "randomize_order": randomize_order if randomize_order is not None else True,
+        "batch_variation": batch_variation or "random",
     }
     if backend_cfg.get("adapter"):
         config["adapter"] = backend_cfg["adapter"]

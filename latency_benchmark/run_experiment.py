@@ -58,6 +58,8 @@ def main():
     parser.add_argument("--n-qubits", type=int, default=None, dest="n_qubits", help="Override fixed n_qubits control")
     parser.add_argument("--randomize-order", dest="randomize_order", action="store_true", default=None)
     parser.add_argument("--no-randomize-order", dest="randomize_order", action="store_false")
+    parser.add_argument("--batch-variation", choices=["random", "identical"], default=None, dest="batch_variation",
+                        help="random (default): distinct random circuits per job; identical: N copies (only to measure caching)")
     parser.add_argument("--ir-formats", default=None, help="LOCAL diagnostic: comma-separated formats whose serialization cost to time (qasm2,qasm3,qir). Does not change what is submitted. Opt-in, off by default.")
     parser.add_argument("--wire-format", default=None, dest="wire_format",
                          help="Format actually SUBMITTED to the backend (e.g. qasm2, qasm3 on qmio). Changes real submission time. Only for backends whose adapter supports it; appended to experiment_name so per-format runs don't collide.")
@@ -92,6 +94,7 @@ def main():
             values=_parse_values(args.values) if args.values else None,
             repetitions=args.repetitions,
             randomize_order=args.randomize_order,
+            batch_variation=args.batch_variation,
             overrides=overrides,
             experiment_name=args.experiment_name,
             wire_format=args.wire_format,

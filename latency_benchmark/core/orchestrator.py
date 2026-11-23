@@ -16,7 +16,7 @@ from qiskit import transpile
 
 from .database import TimingDatabase
 from .models import TimingJobRecord
-from latency_benchmark.experiments.families import build_circuit_batch
+from latency_benchmark.experiments.families import batch_seed, build_circuit_batch
 from latency_benchmark.experiments.strategies.matrix import expand_experiment
 from latency_benchmark.backends.factory import make_backend_adapter
 
@@ -61,11 +61,15 @@ class TimingOrchestrator:
             self._run_point(point)
 
     def _run_point(self, point: Dict):
+        # Fresh random circuits per job (seeded by experiment + point), so the
+        # backend can't reuse compiled circuits within a batch or across jobs.
         circuits = build_circuit_batch(
             n_circuits=point["n_circuits"],
             n_qubits=point["n_qubits"],
             depth=point["logical_depth"],
             circuit_family=point["circuit_family"],
+            variation=self.config.get("batch_variation", "random"),
+            seed=batch_seed(self.config.get("experiment_name"), self.config.get("seed", 0), point),
         )
 
         if getattr(self.backend_adapter, "supports_batch_submission", lambda: True)():

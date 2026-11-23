@@ -52,3 +52,21 @@ def test_external_adapter_via_backend_config(tmp_path):
     backend, ok = sqlite3.connect(db).execute(
         "select backend, success from timing_jobs").fetchone()
     assert (backend, ok) == ("mybackend", 1)
+
+
+def test_batches_are_distinct_and_reproducible():
+    from qiskit import qasm2
+    from latency_benchmark.experiments.families import build_circuit_batch
+
+    def texts(**kw):
+        return [qasm2.dumps(c) for c in build_circuit_batch(**kw)]
+
+    for fam in ("single_qubit", "qft"):
+        kw = dict(n_circuits=20, n_qubits=3, depth=4, circuit_family=fam)
+        a = texts(seed=1, **kw)
+        assert len(set(a)) == 20                      # all distinct
+        assert a == texts(seed=1, **kw)               # reproducible
+        assert set(a).isdisjoint(texts(seed=2, **kw)) # new seed, new circuits
+        circs = build_circuit_batch(seed=1, **kw)
+        assert len({c.depth() for c in circs}) == 1   # same structure
+        assert len(set(texts(variation="identical", **kw))) == 1

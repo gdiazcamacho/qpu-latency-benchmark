@@ -50,6 +50,18 @@ never commit it. `jobs/run_direct.sh` sources `.env` automatically; if
 running commands manually (e.g. `check_routing.py`), source it yourself
 first: `set -a; source .env; set +a`.
 
+## Circuits in a batch are distinct (since 0.3.0)
+
+Each job gets fresh circuits with random rotation angles (seeded by the
+experiment name and the point, so runs are reproducible). Gate structure and
+depth don't change, so timings stay comparable, but a backend can't compile
+one circuit and replay it N times, nor reuse a previous job's circuits.
+Before 0.3.0, batches were N identical copies: batch-axis results from older
+versions may understate per-circuit cost on backends that cache compiled
+circuits. `--batch-variation identical` reproduces the old behaviour, which is
+only useful to measure what caching buys. `measure_only` has no parameters,
+so its batches are always identical.
+
 ## Adding your own backend (without editing this package)
 
 Write an adapter class subclassing `latency_benchmark.backends.base.BackendAdapter`
