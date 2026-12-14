@@ -13,15 +13,16 @@ from types import SimpleNamespace
 import pytest
 
 from latency_benchmark.backends.iqm_resonance import (
-    IQMResonanceBackendAdapter, _TimedIQMJob, stage_durations, timeline_entries,
+    IQMResonanceBackendAdapter, _TimedIQMJob, stage_durations, step_durations, timeline_entries,
 )
 
 T0 = datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone.utc)
-TIMELINE = [  # (status, seconds after T0); out of order on purpose
-    ("execution_started", 5.0), ("received", 0.0), ("validation_started", 0.1),
-    ("validation_ended", 0.2), ("compilation_started", 0.3), ("compilation_ended", 1.3),
-    ("pending_execution", 1.5), ("execution_ended", 7.5),
-    ("post_processing_started", 7.6), ("post_processing_ended", 8.0), ("ready", 8.1),
+TIMELINE = [  # observed on Garnet 2026-12-14 (job 01a27433-fd5a...); shuffled on purpose
+    ("execution_started", 0.2532), ("created", 0.0), ("received", 0.0608),
+    ("validation_started", 0.0878), ("validation_ended", 0.0888),
+    ("compilation_started", 0.1137), ("compilation_ended", 0.1723),
+    ("execution_ended", 0.5871), ("post_processing_started", 0.5884),
+    ("post_processing_ended", 0.5990), ("ready", 0.6018), ("completed", 0.7190),
 ]
 
 
@@ -36,25 +37,41 @@ def fake_result():
 
 def test_stage_durations_from_timeline():
     d = stage_durations(timeline_entries(fake_result()))
-    assert d["validation"] == pytest.approx(0.1)
-    assert d["compilation"] == pytest.approx(1.0)
-    assert d["queue"] == pytest.approx(3.5)
-    assert d["execution"] == pytest.approx(2.5)
-    assert d["post_processing"] == pytest.approx(0.4)
-    assert d["server_total"] == pytest.approx(8.1)
-    assert "fetch_calibration" not in d          # absent stages are skipped
+    assert d["intake"] == pytest.approx(0.0608)
+    assert d["compilation"] == pytest.approx(0.0586)
+    assert d["queue"] == pytest.approx(0.0809)        # no pending_execution: from compilation_ended
+    assert d["execution"] == pytest.approx(0.3339)
+    assert d["finalize"] == pytest.approx(0.1172)
+    assert d["server_total"] == pytest.approx(0.7190) # through completed, not ready
+    assert "fetch_calibration" not in d               # absent stages are skipped
+
+
+def test_queue_prefers_pending_execution():
+    entries = timeline_entries(fake_result()) + [
+        {"status": "pending_execution", "source": "server", "timestamp": T0 + timedelta(seconds=0.2)}]
+    entries.sort(key=lambda e: e["timestamp"])
+    assert stage_durations(entries)["queue"] == pytest.approx(0.0532)
+
+
+def test_steps_partition_server_time():
+    entries = timeline_entries(fake_result())
+    steps = step_durations(entries)
+    assert len(steps) == len(entries) - 1
+    assert sum(d for _, _, d in steps) == pytest.approx(0.7190)
 
 
 def test_extract_timing_events_and_result_metadata():
     a = IQMResonanceBackendAdapter(quantum_computer="garnet")
     ev = a.extract_timing_events(fake_result(), job_db_id=7)
     names = [e["event_name"] for e in ev]
-    assert names[0] == "iqm.timeline.received"   # sorted by timestamp
+    assert names[0] == "iqm.timeline.created"   # sorted by timestamp
     assert "iqm.stage.execution" in names and "iqm.stage.queue" in names
+    assert "iqm.step.compilation_ended->execution_started" in names
+    assert len(ev) == 12 + 8 + 11        # timeline + named stages + steps
     assert all(e["timing_job_id"] == 7 and e["circuit_index"] is None for e in ev)
     meta = a.result_metadata(fake_result())
     assert meta["calibration_set_id"] == "cal-123"
-    assert meta["server_stages_s"]["execution"] == pytest.approx(2.5)
+    assert meta["server_stages_s"]["execution"] == pytest.approx(0.3339)
     assert a.extract_timing_events(SimpleNamespace(_metadata={}), 1) == []
 
 

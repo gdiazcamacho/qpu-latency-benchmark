@@ -52,17 +52,25 @@ FAKES = {
     "fake-deneb": "IQMFakeDeneb",
 }
 
-# (event name, start status, end status). Statuses are IQM server
-# timeline names (iqm.station_control JobExecutorStatus).
+# (event name, start status(es), end status). Statuses are IQM server
+# timeline names. A tuple of starts means "first one present wins".
+# Observed on Resonance/Garnet (iqm-client 37, 2026-12): created, received,
+# validation_*, compilation_*, execution_*, post_processing_*, ready,
+# completed -- no fetch_calibration_*, save_sweep_metadata_* or
+# pending_execution, so "queue" falls back to compilation_ended.
 STAGES = (
+    ("intake", "created", "received"),
     ("validation", "validation_started", "validation_ended"),
     ("fetch_calibration", "fetch_calibration_started", "fetch_calibration_ended"),
     ("compilation", "compilation_started", "compilation_ended"),
     ("save_sweep_metadata", "save_sweep_metadata_started", "save_sweep_metadata_ended"),
-    ("queue", "pending_execution", "execution_started"),
+    ("queue", ("pending_execution", "compilation_ended"), "execution_started"),
     ("execution", "execution_started", "execution_ended"),
     ("post_processing", "post_processing_started", "post_processing_ended"),
+    ("finalize", "ready", "completed"),
 )
+# server_total runs from the first entry to the first of these present.
+TERMINAL = ("completed", "ready")
 EVENT_PREFIX = "iqm"
 
 
@@ -102,20 +110,41 @@ def timeline_entries(result) -> List[Dict[str, Any]]:
     return out
 
 
-def stage_durations(entries: List[Dict[str, Any]]) -> Dict[str, float]:
-    """Derived stage durations in seconds. First occurrence of each status
-    wins; stages whose start or end is missing are left out."""
+def _first(entries):
     first = {}
     for e in entries:
         first.setdefault(e["status"], e["timestamp"])
+    return first
+
+
+def _stage_start(first, start):
+    for s in (start if isinstance(start, tuple) else (start,)):
+        if s in first:
+            return first[s]
+    return None
+
+
+def stage_durations(entries: List[Dict[str, Any]]) -> Dict[str, float]:
+    """Named stage durations in seconds. First occurrence of each status
+    wins; stages whose start or end is missing are left out. Named stages
+    need not cover every gap -- see step_durations for a full partition."""
+    first = _first(entries)
     out = {}
     for name, start, end in STAGES:
-        if start in first and end in first:
-            out[name] = (first[end] - first[start]).total_seconds()
+        t0 = _stage_start(first, start)
+        if t0 is not None and end in first:
+            out[name] = (first[end] - t0).total_seconds()
     if entries:
-        end = first.get("ready", entries[-1]["timestamp"])
+        end = next((first[s] for s in TERMINAL if s in first), entries[-1]["timestamp"])
         out["server_total"] = (end - entries[0]["timestamp"]).total_seconds()
     return out
+
+
+def step_durations(entries: List[Dict[str, Any]]) -> List[tuple]:
+    """(from_status, to_status, seconds) between consecutive timeline
+    entries. Sums exactly to last - first, whatever the status names."""
+    return [(a["status"], b["status"], (b["timestamp"] - a["timestamp"]).total_seconds())
+            for a, b in zip(entries, entries[1:])]
 
 
 class _TimedIQMJob:
@@ -289,8 +318,10 @@ class IQMResonanceBackendAdapter(BackendAdapter):
         return out
 
     def extract_timing_events(self, result, job_db_id: int) -> List[Dict[str, Any]]:
-        """One event per timeline entry (duration = seconds since the first
-        entry) plus one per derived stage (timestamp = stage start).
+        """One event per timeline entry (iqm.timeline.*, duration = seconds
+        since the first entry), one per named stage (iqm.stage.*), and one
+        per consecutive pair of entries (iqm.step.a->b), which partitions
+        the server time exactly.
         circuit_index is NULL: IQM times the whole job, not each circuit."""
         entries = timeline_entries(result)
         if not entries:
@@ -302,15 +333,19 @@ class IQMResonanceBackendAdapter(BackendAdapter):
             "timestamp": _iso(e["timestamp"]),
             "duration": (e["timestamp"] - t0).total_seconds(),
         } for e in entries]
-        first = {}
-        for e in entries:
-            first.setdefault(e["status"], e["timestamp"])
+        first = _first(entries)
         starts = {name: start for name, start, _ in STAGES}
         for name, dur in stage_durations(entries).items():
-            ts = first.get(starts[name]) if name in starts else t0
+            ts = _stage_start(first, starts[name]) if name in starts else t0
             events.append({
                 "timing_job_id": job_db_id, "circuit_index": None,
                 "event_name": f"{EVENT_PREFIX}.stage.{name}",
                 "timestamp": _iso(ts), "duration": dur,
+            })
+        for (a, b, dur), e in zip(step_durations(entries), entries):
+            events.append({
+                "timing_job_id": job_db_id, "circuit_index": None,
+                "event_name": f"{EVENT_PREFIX}.step.{a}->{b}",
+                "timestamp": _iso(e["timestamp"]), "duration": dur,
             })
         return events

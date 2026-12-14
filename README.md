@@ -61,7 +61,9 @@ Run with `jobs/run_direct.sh` like QExa20.
 IQM is the one backend that returns a server-side timeline per job, so its
 runs also fill `timing_events` with each timeline entry
 (`iqm.timeline.<status>`) and the derived stage durations
-(`iqm.stage.{validation,fetch_calibration,compilation,queue,execution,post_processing,server_total}`),
+(`iqm.stage.{intake,validation,compilation,queue,execution,post_processing,finalize,server_total}`),
+plus every consecutive step (`iqm.step.<a>-><b>`), which adds up exactly to
+the server time whatever the status names are,
 and `metadata_json.backend_result` with the calibration set actually used
 and client UTC timestamps around submit/result. Settings in
 `configs/backends/iqm_*.yaml` that affect what is measured:
