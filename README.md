@@ -5,7 +5,8 @@
 
 A benchmarking framework for characterizing latency, overheads, and execution
 scaling on quantum computing platforms (currently: QMIO at CESGA, QExa20 at
-LRZ via MQSS, and a local AerSimulator "fake" backend for development).
+LRZ via MQSS, IQM Resonance (cloud), and a local AerSimulator "fake" backend
+for development).
 
 The core model: total job walltime decomposes into orchestration overhead
 versus actual quantum execution time. Systematic probes vary one structural
@@ -50,6 +51,32 @@ never commit it. `jobs/run_direct.sh` sources `.env` automatically; if
 running commands manually (e.g. `check_routing.py`), source it yourself
 first: `set -a; source .env; set +a`.
 
+**IQM Resonance (cloud)**: `pip install -e ".[iqm]"` (iqm-client 37, same
+pin as MQSS-Characterization) and set `IQM_TOKEN` in `.env`. One backend
+file per machine, so the DB's `backend` column says which:
+`--backend iqm_garnet`, `--backend iqm_emerald`, or `--backend
+iqm_fake_garnet` (IQM's offline fake: no token, tests the pipeline only).
+Run with `jobs/run_direct.sh` like QExa20.
+
+IQM is the one backend that returns a server-side timeline per job, so its
+runs also fill `timing_events` with each timeline entry
+(`iqm.timeline.<status>`) and the derived stage durations
+(`iqm.stage.{validation,fetch_calibration,compilation,queue,execution,post_processing,server_total}`),
+and `metadata_json.backend_result` with the calibration set actually used
+and client UTC timestamps around submit/result. Settings in
+`configs/backends/iqm_*.yaml` that affect what is measured:
+
+- `polling_interval: 0.2` -- `IQMJob.result()` on its own polls at 1.0 s,
+  which would quantise `walltime_result_wait`; the adapter polls the job
+  itself at this interval.
+- `memory: false` -- counts only, like the other backends. IQM's default
+  (`true`) also downloads every per-shot bitstring, a shot-proportional cost.
+- `optimize_single_qubits: false` -- IQM's transpiler merges consecutive
+  single-qubit gates by default, which would flatten the `single_qubit`
+  depth axis.
+- `dd_mode: disabled` -- explicit, so dynamical decoupling never follows a
+  changing server default.
+
 ## Circuits in a batch are distinct (since 0.3.0)
 
 Each job gets fresh circuits with random rotation angles (seeded by the
@@ -86,7 +113,7 @@ Optional hooks: `transpile_circuit()`, `supports_batch_submission()`,
 
 Every probe is defined by three independent choices:
 
-- **backend**: `qmio`, `qexa20`, or `fake` -- connection/credentials/
+- **backend**: `qmio`, `qexa20`, `iqm_garnet`/`iqm_emerald`, or `fake` -- connection/credentials/
   calibration, a property of the hardware (`configs/backends/*.yaml`)
 - **family**: `single_qubit` or `qft` (also `qft_no_swap`, `measure_only`)
   -- which circuit gets built (`latency_benchmark/experiments/families/`)
@@ -116,8 +143,9 @@ python -m latency_benchmark.run_experiment \
 # Submit to SLURM (qmio, fake -- backends needing a QPU-attached compute node)
 sbatch -J qft_width_qmio jobs/run_slurm.sh --backend qmio --family qft --axis width
 
-# Run directly (qexa20 -- REST API via MQSS, no SLURM allocation needed)
+# Run directly (qexa20, IQM Resonance -- REST APIs, no SLURM allocation needed)
 bash jobs/run_direct.sh --backend qexa20 --family qft --axis width
+bash jobs/run_direct.sh --backend iqm_garnet --family single_qubit --axis shot
 
 # Analyze -- model (linear vs quadratic) is selected automatically from the
 # (circuit_family, sweep_axis) registry in analysis/models.py
@@ -256,9 +284,9 @@ with two tables:
 - `timing_jobs`: one row per probe point (backend, family, swept
   parameter, transpiled depth, walltime breakdown into
   `walltime_backend_run` + `walltime_result_wait`, success/error)
-- `timing_events`: optional finer-grained events (QExa20 per-circuit
-  timing if the adapter supports it; IR-format serialization timing if
-  requested)
+- `timing_events`: optional finer-grained events (IQM Resonance server
+  timeline and stage durations, one set per job with `circuit_index`
+  NULL; IR-format serialization timing if requested)
 
 Each run also dumps its fully-resolved config to
 `output/raw/resolved_config_<timestamp>.yaml` for reproducibility, since
@@ -269,11 +297,11 @@ defaults + any CLI overrides rather than a single hand-authored file.
 
 ```text
 configs/
-    backends/          # qmio.yaml, qexa20.yaml, fake.yaml -- connection only
+    backends/          # qmio, qexa20, iqm_{garnet,emerald,fake_garnet}, fake -- connection only
 
 jobs/
     run_slurm.sh         # generic SLURM wrapper (qmio, fake)
-    run_direct.sh        # generic direct wrapper (qexa20, no SLURM needed)
+    run_direct.sh        # generic direct wrapper (qexa20, iqm_*; no SLURM needed)
 
 latency_benchmark/
     run_experiment.py    # CLI: --backend --family --axis [--values ...]
@@ -282,7 +310,7 @@ latency_benchmark/
         database.py         # SQLite schema + save helpers
         models.py            # TimingJobRecord
     backends/
-        base.py, fake.py, qmio.py, qexa20.py, factory.py
+        base.py, fake.py, qmio.py, qexa20.py, iqm_resonance.py, factory.py
     experiments/
         families/            # circuit builders + FAMILY_REGISTRY (valid axes per family)
         axis_defaults.py       # default sweep values per (family, axis)

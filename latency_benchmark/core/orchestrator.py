@@ -2,7 +2,8 @@
 Timing benchmark orchestrator.
 
 Runs the full experiment matrix, times each job, and stores results in SQLite.
-QExa20 backends additionally extract per-circuit timing events if available.
+Adapters that expose server-side timing (IQM Resonance's job timeline)
+additionally store it in timing_events via extract_timing_events().
 """
 
 import json
@@ -154,6 +155,7 @@ class TimingOrchestrator:
                 pass
             metadata["job_id"] = job_id
             metadata["result_type"] = type(result).__name__
+            self._add_result_metadata(metadata, result)
 
         except Exception as exc:
             t2 = time.perf_counter()
@@ -245,6 +247,7 @@ class TimingOrchestrator:
             success = 1
             metadata["job_ids"] = job_ids
             metadata["result_type"] = type(last_result).__name__ if last_result is not None else None
+            self._add_result_metadata(metadata, last_result)
 
         except Exception as exc:
             error_message = repr(exc)
@@ -262,6 +265,20 @@ class TimingOrchestrator:
                           walltime_result_wait if success else None,
                           success, error_message, metadata, last_result,
                           ir_times=ir_times)
+
+    def _add_result_metadata(self, metadata: Dict, result) -> None:
+        """Per-job facts an adapter can only know after the result (e.g. the
+        IQM calibration set actually used, server stage durations). Optional
+        hook; a failure here is logged and never fails the point."""
+        hook = getattr(self.backend_adapter, "result_metadata", None)
+        if hook is None or result is None:
+            return
+        try:
+            extra = hook(result)
+            if extra:
+                metadata["backend_result"] = extra
+        except Exception as exc:
+            print(f"result_metadata warning: {exc!r}", flush=True)
 
     def _measure_ir_times(self, circuits) -> Dict:
         """Diagnostic only: local serialization cost for one representative
@@ -306,7 +323,7 @@ class TimingOrchestrator:
         )
         job_db_id = self.db.save_job(record)
 
-        # QExa20: extract per-circuit timing events if the adapter supports it
+        # Server-side timing events, for adapters that expose them (IQM timeline)
         if success and result is not None and hasattr(self.backend_adapter, "extract_timing_events"):
             events = self.backend_adapter.extract_timing_events(result, job_db_id)
             if events:

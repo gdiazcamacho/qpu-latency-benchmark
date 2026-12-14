@@ -29,6 +29,11 @@ dependencies = [
 [project.optional-dependencies]
 # OpenQASM/QIR serialization timing (--ir-formats qir)
 qir = ["qiskit-qir"]
+# IQM Resonance backend (iqm_garnet, iqm_emerald, iqm_fake_garnet).
+# Same pin as MQSS-Characterization's requirements-iqm.txt. iqm-client 37
+# requires qiskit>=1.0,<2.2 and qiskit-aer<0.18; if that clashes with the
+# QMIO module stack, use a separate env (as MQSS does).
+iqm = ["iqm-client[qiskit]>=37,<38"]
 test = ["pytest"]
 
 [project.urls]

@@ -1,0 +1,10 @@
+# Offline IQM fake (no token, no network): exercises the IQM transpile and
+# adapter path. Walltimes are local simulation -- pipeline testing only.
+backend: iqm_fake_garnet
+adapter: latency_benchmark.backends.iqm_resonance:IQMResonanceBackendAdapter
+output_db: output/db/timing_results.sqlite
+backend_options:
+  quantum_computer: fake-garnet
+  optimization_level: 0
+  seed_transpiler: 42
+  optimize_single_qubits: false

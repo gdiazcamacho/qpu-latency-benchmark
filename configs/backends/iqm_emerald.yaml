@@ -1,0 +1,25 @@
+# IQM Resonance (cloud), emerald. Needs IQM_TOKEN in .env and the [iqm] extra.
+# One file per machine so the backend column in the DB says which one.
+backend: iqm_emerald
+adapter: latency_benchmark.backends.iqm_resonance:IQMResonanceBackendAdapter
+output_db: output/db/timing_results.sqlite
+backend_options:
+  quantum_computer: emerald
+  # null: IQM_SERVER_URL from .env, else https://resonance.iqm.tech/
+  iqm_url: null
+  # null: the server's current default calibration set (recorded per job)
+  calibration_set_id: null
+  # Same values as qmio.yaml / qexa20.yaml so transpiled depth is comparable.
+  optimization_level: 0
+  seed_transpiler: 42
+  # IQM merges consecutive 1q gates by default; that would collapse the
+  # depth axis of the single_qubit family. Keep off for comparability.
+  optimize_single_qubits: false
+  # Counts only, like the other backends. true also downloads per-shot
+  # bitstrings (IQM's own default), adding a shot-proportional cost.
+  memory: false
+  dd_mode: disabled
+  use_timeslot: false
+  # Result polling interval (s). IQMJob.result() alone polls at 1.0 s,
+  # which would quantise walltime_result_wait.
+  polling_interval: 0.2

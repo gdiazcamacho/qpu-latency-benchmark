@@ -1,7 +1,7 @@
 """Backend adapter lookup.
 
 Built-in adapters are imported lazily, so a missing optional client library
-(e.g. qiskit-aer, mqss-qiskit) only matters for the backend that needs it.
+(e.g. qiskit-aer, mqss-qiskit, iqm-client) only matters for the backend that needs it.
 
 External adapters: a backend config may name any importable class with
 ``adapter: "package.module:ClassName"``. The class is instantiated with
@@ -21,6 +21,9 @@ def _builtin(name: str):
     if name == "qexa20":
         from .qexa20 import QExa20BackendAdapter
         return QExa20BackendAdapter
+    if name == "iqm_resonance":
+        from .iqm_resonance import IQMResonanceBackendAdapter
+        return IQMResonanceBackendAdapter
     return None
 
 
@@ -35,7 +38,7 @@ def make_backend_adapter(name: str, options: dict, adapter: str = None):
     cls = _import_adapter(adapter) if adapter else _builtin(name)
     if cls is None:
         raise ValueError(
-            f"Unknown backend: {name!r}. Use one of fake/qmio/qexa20, or set "
+            f"Unknown backend: {name!r}. Use one of fake/qmio/qexa20/iqm_resonance, or set "
             f"'adapter: package.module:ClassName' in the backend config."
         )
     return cls(**(options or {}))
